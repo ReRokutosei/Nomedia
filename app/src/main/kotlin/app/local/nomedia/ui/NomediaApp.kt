@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -57,7 +59,9 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.FolderFill
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -92,6 +96,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
     }
 
     val scrollBehavior = MiuixScrollBehavior()
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -111,6 +116,13 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
                         }
+                    }
+                    IconButton(onClick = { showInfoDialog = true }) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
+                            contentDescription = "关于与版权",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
                     }
                 },
             )
@@ -264,6 +276,37 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                         }
                     }
                 }
+            }
+        }
+
+        OverlayDialog(
+            show = showInfoDialog,
+            title = "Nomedia",
+            summary = "App icon: Designed by Magnific\nhttps://www.magnific.com/icon/squirrel_8311343",
+            onDismissRequest = { showInfoDialog = false },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "magnific.com",
+                    onClick = {
+                        showInfoDialog = false
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.magnific.com")),
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "OK",
+                    onClick = { showInfoDialog = false },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
