@@ -1,0 +1,462 @@
+package app.local.nomedia.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.local.nomedia.data.FolderEntry
+import app.local.nomedia.data.TreeRow
+import app.local.nomedia.viewmodel.NomediaTab
+import app.local.nomedia.viewmodel.NomediaViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.FolderFill
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun NomediaApp(viewModel: NomediaViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onPermissionRecheck()
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        viewModel.clearStatusMessage()
+    }
+
+    val hiddenCount = remember(state.scannedFolders) {
+        state.scannedFolders.count { it.hasNomedia }
+    }
+    val mediaCount = remember(state.scannedFolders) {
+        state.scannedFolders.count { it.directMediaCount > 0 }
+    }
+    val subtitle = if (!state.hasPermission) {
+        "需要所有文件访问权限"
+    } else if (state.isScanning) {
+        "正在扫描存储目录..."
+    } else {
+        "已隐藏 $hiddenCount 个 · 含媒体 $mediaCount 个"
+    }
+
+    val scrollBehavior = MiuixScrollBehavior()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "Nomedia",
+                subtitle = subtitle,
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    if (state.hasPermission) {
+                        IconButton(
+                            onClick = { viewModel.refreshAll() },
+                            enabled = !state.isScanning,
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                                contentDescription = "刷新",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        if (!state.hasPermission) {
+            PermissionPrompt(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp),
+                onRequestPermission = {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    )
+                    context.startActivity(intent)
+                },
+            )
+        } else {
+            val query = state.searchQuery.trim()
+            val treeRows = remember(state.childrenMap, state.expandedPaths, query) {
+                val all = state.buildVisibleTreeRows()
+                if (query.isEmpty()) {
+                    all
+                } else {
+                    all.filter {
+                        it.entry.name.contains(query, ignoreCase = true) ||
+                            it.entry.relativePath.contains(query, ignoreCase = true)
+                    }
+                }
+            }
+            val flatEntries = remember(state.selectedTab, state.scannedFolders, query) {
+                val base = when (state.selectedTab) {
+                    NomediaTab.MEDIA -> state.scannedFolders.filter { it.directMediaCount > 0 }
+                    NomediaTab.HIDDEN -> state.scannedFolders.filter { it.hasNomedia }
+                    NomediaTab.TREE -> emptyList()
+                }
+                if (query.isEmpty()) {
+                    base
+                } else {
+                    base.filter {
+                        it.name.contains(query, ignoreCase = true) ||
+                            it.relativePath.contains(query, ignoreCase = true)
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                    start = 12.dp,
+                    end = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "tabs") {
+                    TabRow(
+                        tabs = NomediaTab.entries.map { it.label },
+                        selectedTabIndex = state.selectedTab.ordinal,
+                        onTabSelected = { idx -> viewModel.selectTab(NomediaTab.entries[idx]) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item(key = "search") {
+                    TextField(
+                        value = state.searchQuery,
+                        onValueChange = { viewModel.updateSearch(it) },
+                        label = "搜索目录名称或路径",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { viewModel.updateSearch("") }) {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                                        contentDescription = "清除",
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+
+                if (state.selectedTab == NomediaTab.TREE) {
+                    if (state.expandedPaths.isNotEmpty()) {
+                        item(key = "tree_actions") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SmallTitle(text = "内部存储 · 已展开 ${state.expandedPaths.size} 级")
+                                TextButton(
+                                    text = "全部折叠",
+                                    onClick = { viewModel.collapseAll() },
+                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "tree_header") {
+                            SmallTitle(text = "内部存储（点击文件夹展开子目录）")
+                        }
+                    }
+
+                    if (state.isScanning && treeRows.isEmpty()) {
+                        item(key = "tree_loading") { LoadingBox() }
+                    } else if (treeRows.isEmpty()) {
+                        item(key = "tree_empty") { EmptyBox() }
+                    } else {
+                        items(
+                            items = treeRows,
+                            key = { "tree_${it.entry.path}" },
+                        ) { row ->
+                            TreeFolderCard(
+                                row = row,
+                                onToggleExpand = { viewModel.toggleExpand(row.entry) },
+                                onToggleNomedia = { enabled -> viewModel.toggleNomedia(row.entry, enabled) },
+                            )
+                        }
+                    }
+                } else {
+                    if (state.isScanning && flatEntries.isEmpty()) {
+                        item(key = "flat_loading") { LoadingBox() }
+                    } else if (flatEntries.isEmpty()) {
+                        item(key = "flat_empty") { EmptyBox() }
+                    } else {
+                        item(key = "flat_header") {
+                            SmallTitle(text = "共 ${flatEntries.size} 个目录")
+                        }
+                        items(
+                            items = flatEntries,
+                            key = { "flat_${it.path}" },
+                        ) { entry ->
+                            FlatFolderCard(
+                                entry = entry,
+                                onToggle = { enabled -> viewModel.toggleNomedia(entry, enabled) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TreeFolderCard(
+    row: TreeRow,
+    onToggleExpand: () -> Unit,
+    onToggleNomedia: (Boolean) -> Unit,
+) {
+    val entry = row.entry
+    val indent = (row.depth.coerceAtMost(6) * 18).dp
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (row.isExpanded) 90f else 0f,
+        label = "expand_arrow",
+    )
+
+    val subtitle = buildList {
+        if (entry.subdirCount > 0) add("${entry.subdirCount} 个子目录")
+        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 个媒体")
+        if (entry.inheritedHidden) add("上级已隐藏")
+    }.joinToString(" · ")
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = entry.hasSubdirs, onClick = onToggleExpand)
+                .padding(start = 8.dp + indent, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (entry.hasSubdirs) {
+                Box(
+                    modifier = Modifier.size(26.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                        contentDescription = if (row.isExpanded) "折叠" else "展开",
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        modifier = Modifier
+                            .size(15.dp)
+                            .rotate(arrowRotation),
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(26.dp))
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Icon(
+                painter = rememberSymbolPainter(
+                    if (entry.hasNomedia) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
+                ),
+                contentDescription = null,
+                tint = if (entry.hasNomedia) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+                modifier = Modifier.size(22.dp),
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.name,
+                    style = MiuixTheme.textStyles.body1,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Switch(
+                checked = entry.hasNomedia,
+                onCheckedChange = onToggleNomedia,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlatFolderCard(
+    entry: FolderEntry,
+    onToggle: (Boolean) -> Unit,
+) {
+    val summaryParts = buildList {
+        add(entry.relativePath)
+        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 个媒体")
+        if (entry.inheritedHidden) add("上级已隐藏")
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        SwitchPreference(
+            checked = entry.hasNomedia,
+            onCheckedChange = onToggle,
+            title = entry.name,
+            summary = summaryParts.joinToString(" · "),
+            startAction = {
+                Icon(
+                    painter = rememberSymbolPainter(
+                        if (entry.hasNomedia) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
+                    ),
+                    contentDescription = null,
+                    tint = if (entry.hasNomedia) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(24.dp),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun LoadingBox() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        InfiniteProgressIndicator()
+    }
+}
+
+@Composable
+private fun EmptyBox() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "当前列表没有匹配的目录",
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+private fun PermissionPrompt(
+    modifier: Modifier = Modifier,
+    onRequestPermission: () -> Unit,
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "需要所有文件访问权限",
+                    style = MiuixTheme.textStyles.title3,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Nomedia 为纯离线工具（无网络权限），仅用于在指定文件夹中创建或删除 .nomedia 文件，以控制相册是否扫描该目录。",
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(
+                    text = "前往授予权限",
+                    onClick = onRequestPermission,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
