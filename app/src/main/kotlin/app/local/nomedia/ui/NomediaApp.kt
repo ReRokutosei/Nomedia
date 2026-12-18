@@ -47,7 +47,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
@@ -87,12 +86,10 @@ fun NomediaApp(viewModel: NomediaViewModel) {
     val mediaCount = remember(state.scannedFolders) {
         state.scannedFolders.count { it.directMediaCount > 0 }
     }
-    val subtitle = if (!state.hasPermission) {
-        "需要所有文件访问权限"
-    } else if (state.isScanning) {
-        "正在扫描存储目录..."
-    } else {
-        "已隐藏 $hiddenCount 个 · 含媒体 $mediaCount 个"
+    val subtitle = when {
+        !state.hasPermission -> "未授权"
+        state.isScanning -> "扫描中"
+        else -> "$hiddenCount 隐藏  $mediaCount 媒体"
     }
 
     val scrollBehavior = MiuixScrollBehavior()
@@ -120,7 +117,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     IconButton(onClick = { showInfoDialog = true }) {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
-                            contentDescription = "关于与版权",
+                            contentDescription = "关于",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
                     }
@@ -196,7 +193,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     TextField(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearch(it) },
-                        label = "搜索目录名称或路径",
+                        label = "搜索目录",
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -220,23 +217,15 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     if (state.expandedPaths.isNotEmpty()) {
                         item(key = "tree_actions") {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
                             ) {
-                                SmallTitle(text = "内部存储 · 已展开 ${state.expandedPaths.size} 级")
                                 TextButton(
                                     text = "全部折叠",
                                     onClick = { viewModel.collapseAll() },
                                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
-                        }
-                    } else {
-                        item(key = "tree_header") {
-                            SmallTitle(text = "内部存储（点击文件夹展开子目录）")
                         }
                     }
 
@@ -262,9 +251,6 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     } else if (flatEntries.isEmpty()) {
                         item(key = "flat_empty") { EmptyBox() }
                     } else {
-                        item(key = "flat_header") {
-                            SmallTitle(text = "共 ${flatEntries.size} 个目录")
-                        }
                         items(
                             items = flatEntries,
                             key = { "flat_${it.path}" },
@@ -326,10 +312,9 @@ private fun TreeFolderCard(
     )
 
     val subtitle = buildList {
-        if (entry.subdirCount > 0) add("${entry.subdirCount} 个子目录")
-        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 个媒体")
+        if (entry.totalMediaCount > 0) add("${entry.totalMediaCount} 媒体")
         if (entry.inheritedHidden) add("上级已隐藏")
-    }.joinToString(" · ")
+    }.joinToString("  ")
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -410,7 +395,7 @@ private fun FlatFolderCard(
 ) {
     val summaryParts = buildList {
         add(entry.relativePath)
-        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 个媒体")
+        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 媒体")
         if (entry.inheritedHidden) add("上级已隐藏")
     }
 
@@ -419,7 +404,7 @@ private fun FlatFolderCard(
             checked = entry.hasNomedia,
             onCheckedChange = onToggle,
             title = entry.name,
-            summary = summaryParts.joinToString(" · "),
+            summary = summaryParts.joinToString("  "),
             startAction = {
                 Icon(
                     painter = rememberSymbolPainter(
@@ -461,7 +446,7 @@ private fun EmptyBox() {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "当前列表没有匹配的目录",
+            text = "无匹配目录",
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -483,18 +468,18 @@ private fun PermissionPrompt(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "需要所有文件访问权限",
+                    text = "文件访问权限",
                     style = MiuixTheme.textStyles.title3,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Nomedia 为纯离线工具（无网络权限），仅用于在指定文件夹中创建或删除 .nomedia 文件，以控制相册是否扫描该目录。",
+                    text = "仅用于管理 .nomedia 文件，无网络权限。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(
-                    text = "前往授予权限",
+                    text = "授予权限",
                     onClick = onRequestPermission,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),

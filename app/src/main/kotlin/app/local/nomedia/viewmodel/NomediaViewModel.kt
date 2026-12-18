@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 
 enum class NomediaTab(val label: String) {
     TREE("目录树"),
@@ -91,26 +90,14 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
         if (!_uiState.value.hasPermission) return
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, statusMessage = null) }
-            val rootPath = NomediaScanner.storageRoot().absolutePath
-            val scanned = NomediaScanner.scanAllFolders()
-
-            val pathsToLoad = buildSet {
-                add(rootPath)
-                addAll(_uiState.value.expandedPaths)
-            }
-            val refreshedMap = LinkedHashMap<String, List<FolderEntry>>()
-            for (p in pathsToLoad) {
-                val f = File(p)
-                if (f.exists() && f.isDirectory) {
-                    refreshedMap[p] = NomediaScanner.listChildren(f)
-                }
-            }
-
+            val snapshot = NomediaScanner.scanMediaTree()
+            val validExpanded = _uiState.value.expandedPaths.filter { it in snapshot.treeChildren }.toSet()
             _uiState.update {
                 it.copy(
                     isScanning = false,
-                    scannedFolders = scanned,
-                    childrenMap = refreshedMap,
+                    scannedFolders = snapshot.flatFolders,
+                    childrenMap = snapshot.treeChildren,
+                    expandedPaths = validExpanded,
                 )
             }
         }
@@ -119,19 +106,13 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
     fun toggleExpand(entry: FolderEntry) {
         if (!entry.hasSubdirs) return
         val path = entry.path
-        val currentlyExpanded = path in _uiState.value.expandedPaths
-        if (currentlyExpanded) {
-            _uiState.update { it.copy(expandedPaths = it.expandedPaths - path) }
-            return
-        }
-        viewModelScope.launch {
-            val loaded = _uiState.value.childrenMap[path] ?: NomediaScanner.listChildren(File(path))
-            _uiState.update {
-                it.copy(
-                    childrenMap = it.childrenMap + (path to loaded),
-                    expandedPaths = it.expandedPaths + path,
-                )
+        _uiState.update { state ->
+            val next = if (path in state.expandedPaths) {
+                state.expandedPaths - path
+            } else {
+                state.expandedPaths + path
             }
+            state.copy(expandedPaths = next)
         }
     }
 
@@ -140,12 +121,12 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
             val result = NomediaScanner.setNomedia(getApplication(), entry.path, enable)
             result.fold(
                 onSuccess = {
-                    val msg = if (enable) "已隐藏: ${entry.relativePath}" else "已恢复显示: ${entry.relativePath}"
+                    val msg = if (enable) "已隐藏 ${entry.name}" else "已显示 ${entry.name}"
                     _uiState.update { it.copy(statusMessage = msg) }
                     refreshAll()
                 },
                 onFailure = { err ->
-                    _uiState.update { it.copy(statusMessage = "操作失败: ${err.message}") }
+                    _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
                 },
             )
         }

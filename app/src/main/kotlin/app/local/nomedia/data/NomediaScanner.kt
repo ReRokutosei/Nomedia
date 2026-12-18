@@ -14,15 +14,21 @@ data class FolderEntry(
     val hasNomedia: Boolean,
     val inheritedHidden: Boolean,
     val directMediaCount: Int,
-    val subdirCount: Int,
+    val totalMediaCount: Int,
+    val visibleSubdirCount: Int,
 ) {
-    val hasSubdirs: Boolean get() = subdirCount > 0
+    val hasSubdirs: Boolean get() = visibleSubdirCount > 0
 }
 
 data class TreeRow(
     val entry: FolderEntry,
     val depth: Int,
     val isExpanded: Boolean,
+)
+
+data class ScanSnapshot(
+    val flatFolders: List<FolderEntry>,
+    val treeChildren: Map<String, List<FolderEntry>>,
 )
 
 object NomediaScanner {
@@ -40,135 +46,99 @@ object NomediaScanner {
 
     fun storageRoot(): File = Environment.getExternalStorageDirectory()
 
-    suspend fun scanAllFolders(): List<FolderEntry> = withContext(Dispatchers.IO) {
+    /**
+     * Scans external storage and returns:
+     * - flatFolders: all directories with direct media or a .nomedia file
+     * - treeChildren: pruned tree containing only branches with media or .nomedia
+     */
+    suspend fun scanMediaTree(): ScanSnapshot = withContext(Dispatchers.IO) {
         val root = storageRoot()
         val rootPath = root.absolutePath
-        val result = ArrayList<FolderEntry>(128)
+        val flat = ArrayList<FolderEntry>(128)
+        val treeChildren = LinkedHashMap<String, List<FolderEntry>>()
 
-        fun walk(dir: File, ancestorHidden: Boolean, depth: Int) {
-            if (depth > 8) return
+        fun walk(dir: File, ancestorHidden: Boolean, depth: Int): FolderEntry? {
+            if (depth > 8) return null
             val rel = dir.absolutePath.removePrefix(rootPath).trimStart('/')
-            if (rel in SKIP_RELATIVE_PATHS) return
+            if (rel in SKIP_RELATIVE_PATHS) return null
 
-            val children = dir.listFiles() ?: return
+            val files = dir.listFiles() ?: return null
             var hasNomedia = false
-            var directMediaCount = 0
+            var directMedia = 0
             val subdirs = ArrayList<File>()
 
-            for (child in children) {
-                val childName = child.name
+            for (child in files) {
+                val name = child.name
                 if (child.isFile) {
-                    if (childName == ".nomedia") {
+                    if (name == ".nomedia") {
                         hasNomedia = true
-                    } else if (!childName.startsWith(".")) {
-                        val ext = childName.substringAfterLast('.', "").lowercase()
-                        if (ext in MEDIA_EXTENSIONS) {
-                            directMediaCount++
-                        }
+                    } else if (!name.startsWith(".")) {
+                        val ext = name.substringAfterLast('.', "").lowercase()
+                        if (ext in MEDIA_EXTENSIONS) directMedia++
                     }
-                } else if (child.isDirectory && !childName.startsWith(".")) {
+                } else if (child.isDirectory && !name.startsWith(".")) {
                     val subRel = child.absolutePath.removePrefix(rootPath).trimStart('/')
-                    if (subRel !in SKIP_RELATIVE_PATHS) {
-                        subdirs.add(child)
-                    }
+                    if (subRel !in SKIP_RELATIVE_PATHS) subdirs.add(child)
                 }
             }
 
-            if (rel.isNotEmpty() && (hasNomedia || directMediaCount > 0)) {
-                result.add(
-                    FolderEntry(
-                        path = dir.absolutePath,
-                        name = dir.name,
-                        relativePath = rel,
-                        hasNomedia = hasNomedia,
-                        inheritedHidden = ancestorHidden && !hasNomedia,
-                        directMediaCount = directMediaCount,
-                        subdirCount = subdirs.size,
-                    )
-                )
+            subdirs.sortBy { it.name.lowercase() }
+            val nextAncestorHidden = ancestorHidden || hasNomedia
+            val keptChildren = ArrayList<FolderEntry>()
+            var totalMedia = directMedia
+
+            for (sub in subdirs) {
+                val childEntry = walk(sub, nextAncestorHidden, depth + 1)
+                if (childEntry != null) {
+                    keptChildren.add(childEntry)
+                    totalMedia += childEntry.totalMediaCount
+                }
             }
 
-            val nextAncestorHidden = ancestorHidden || hasNomedia
-            subdirs.sortBy { it.name.lowercase() }
-            for (sub in subdirs) {
-                walk(sub, nextAncestorHidden, depth + 1)
+            val relevant = hasNomedia || directMedia > 0 || keptChildren.isNotEmpty()
+            if (!relevant && rel.isNotEmpty()) return null
+
+            if (keptChildren.isNotEmpty()) {
+                treeChildren[dir.absolutePath] = keptChildren
             }
+
+            if (rel.isEmpty()) return null
+
+            val entry = FolderEntry(
+                path = dir.absolutePath,
+                name = dir.name,
+                relativePath = rel,
+                hasNomedia = hasNomedia,
+                inheritedHidden = ancestorHidden && !hasNomedia,
+                directMediaCount = directMedia,
+                totalMediaCount = totalMedia,
+                visibleSubdirCount = keptChildren.size,
+            )
+
+            if (hasNomedia || directMedia > 0) {
+                flat.add(entry)
+            }
+            return entry
         }
 
         walk(root, ancestorHidden = false, depth = 0)
-        result.sortWith(compareBy<FolderEntry> { !it.hasNomedia }.thenBy { it.relativePath.lowercase() })
-        result
-    }
-
-    suspend fun listChildren(dir: File): List<FolderEntry> = withContext(Dispatchers.IO) {
-        val rootPath = storageRoot().absolutePath
-        val ancestorHidden = isAncestorHidden(dir, rootPath)
-        val children = dir.listFiles() ?: return@withContext emptyList()
-
-        children
-            .asSequence()
-            .filter { it.isDirectory && !it.name.startsWith(".") }
-            .filter { sub ->
-                val rel = sub.absolutePath.removePrefix(rootPath).trimStart('/')
-                rel !in SKIP_RELATIVE_PATHS
-            }
-            .sortedBy { it.name.lowercase() }
-            .map { sub ->
-                val rel = sub.absolutePath.removePrefix(rootPath).trimStart('/')
-                val subChildren = sub.listFiles().orEmpty()
-                var hasNomedia = false
-                var mediaCount = 0
-                var subCount = 0
-                for (f in subChildren) {
-                    val name = f.name
-                    if (f.isFile) {
-                        if (name == ".nomedia") {
-                            hasNomedia = true
-                        } else if (!name.startsWith(".")) {
-                            val ext = name.substringAfterLast('.', "").lowercase()
-                            if (ext in MEDIA_EXTENSIONS) mediaCount++
-                        }
-                    } else if (f.isDirectory && !name.startsWith(".")) {
-                        val childRel = f.absolutePath.removePrefix(rootPath).trimStart('/')
-                        if (childRel !in SKIP_RELATIVE_PATHS) subCount++
-                    }
-                }
-                FolderEntry(
-                    path = sub.absolutePath,
-                    name = sub.name,
-                    relativePath = rel,
-                    hasNomedia = hasNomedia,
-                    inheritedHidden = ancestorHidden && !hasNomedia,
-                    directMediaCount = mediaCount,
-                    subdirCount = subCount,
-                )
-            }
-            .toList()
-    }
-
-    fun isAncestorHidden(dir: File, rootPath: String): Boolean {
-        var cur: File? = dir
-        while (cur != null && cur.absolutePath.length >= rootPath.length) {
-            if (File(cur, ".nomedia").exists()) return true
-            if (cur.absolutePath == rootPath) break
-            cur = cur.parentFile
-        }
-        return false
+        flat.sortWith(compareBy<FolderEntry> { !it.hasNomedia }.thenBy { it.relativePath.lowercase() })
+        ScanSnapshot(flatFolders = flat, treeChildren = treeChildren)
     }
 
     suspend fun setNomedia(context: Context, folderPath: String, enable: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(folderPath)
-                require(dir.exists() && dir.isDirectory) { "目录不存在: $folderPath" }
+                require(dir.exists() && dir.isDirectory) { "目录不存在" }
                 val nomediaFile = File(dir, ".nomedia")
                 if (enable) {
                     if (!nomediaFile.exists()) {
-                        check(nomediaFile.createNewFile()) { "无法创建 .nomedia" }
+                        check(nomediaFile.createNewFile()) { "创建失败" }
                     }
                 } else {
                     if (nomediaFile.exists()) {
-                        check(nomediaFile.delete()) { "无法删除 .nomedia" }
+                        check(nomediaFile.delete()) { "删除失败" }
                     }
                 }
                 triggerMediaScan(context, dir)
