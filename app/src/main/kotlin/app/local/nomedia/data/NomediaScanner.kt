@@ -13,11 +13,13 @@ data class FolderEntry(
     val relativePath: String,
     val hasNomedia: Boolean,
     val inheritedHidden: Boolean,
+    val allChildrenHidden: Boolean = false,
     val directMediaCount: Int,
     val totalMediaCount: Int,
     val visibleSubdirCount: Int,
 ) {
     val hasSubdirs: Boolean get() = visibleSubdirCount > 0
+    val isEffectivelyHidden: Boolean get() = hasNomedia || allChildrenHidden
 }
 
 data class TreeRow(
@@ -43,6 +45,25 @@ object NomediaScanner {
         "Android/data",
         "Android/obb",
     )
+
+    // Android MediaProvider manages these top-level public collections specially:
+    // placing .nomedia directly in them can be hidden from readdir() or removed by the OS.
+    private val PROTECTED_TOP_LEVEL_DIRS = setOf(
+        "Music",
+        "Pictures",
+        "Movies",
+        "DCIM",
+        "Download",
+        "Documents",
+        "Podcasts",
+        "Alarms",
+        "Notifications",
+        "Ringtones",
+        "Audiobooks",
+        "Recordings",
+    )
+
+    fun isProtectedRootDir(relativePath: String): Boolean = relativePath in PROTECTED_TOP_LEVEL_DIRS
 
     fun storageRoot(): File = Environment.getExternalStorageDirectory()
 
@@ -82,6 +103,10 @@ object NomediaScanner {
                 }
             }
 
+            if (!hasNomedia && File(dir, ".nomedia").isFile) {
+                hasNomedia = true
+            }
+
             subdirs.sortBy { it.name.lowercase() }
             val nextAncestorHidden = ancestorHidden || hasNomedia
             val keptChildren = ArrayList<FolderEntry>()
@@ -104,12 +129,19 @@ object NomediaScanner {
 
             if (rel.isEmpty()) return null
 
+            val isProtectedRoot = isProtectedRootDir(rel)
+            val allChildrenHidden = !hasNomedia &&
+                (isProtectedRoot || directMedia == 0) &&
+                keptChildren.isNotEmpty() &&
+                keptChildren.all { it.isEffectivelyHidden }
+
             val entry = FolderEntry(
                 path = dir.absolutePath,
                 name = dir.name,
                 relativePath = rel,
                 hasNomedia = hasNomedia,
                 inheritedHidden = ancestorHidden && !hasNomedia,
+                allChildrenHidden = allChildrenHidden,
                 directMediaCount = directMedia,
                 totalMediaCount = totalMedia,
                 visibleSubdirCount = keptChildren.size,
@@ -138,21 +170,150 @@ object NomediaScanner {
                     }
                 } else {
                     if (nomediaFile.exists()) {
-                        check(nomediaFile.delete()) { "删除失败" }
+                        java.nio.file.Files.delete(nomediaFile.toPath())
                     }
                 }
                 triggerMediaScan(context, dir)
             }
         }
 
+    /**
+     * Hides all media-bearing subdirectories under [folderPath] without creating
+     * a .nomedia file inside [folderPath] itself (used for Android protected root dirs).
+     */
+    suspend fun setNomediaOnSubdirs(context: Context, folderPath: String): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val rootPath = storageRoot().absolutePath
+                val startDir = File(folderPath)
+                require(startDir.exists() && startDir.isDirectory) { "目录不存在" }
+
+                val touchedDirs = ArrayList<File>()
+                var createdCount = 0
+
+                val staleRootNomedia = File(startDir, ".nomedia")
+                if (staleRootNomedia.isFile) {
+                    runCatching { java.nio.file.Files.delete(staleRootNomedia.toPath()) }
+                    touchedDirs.add(startDir)
+                }
+
+                fun hideWalk(dir: File, depth: Int): Boolean {
+                    if (depth > 8) return false
+                    val rel = dir.absolutePath.removePrefix(rootPath).trimStart('/')
+                    if (rel in SKIP_RELATIVE_PATHS) return false
+                    val files = dir.listFiles() ?: return false
+
+                    var hasDirectMedia = false
+                    val subdirs = ArrayList<File>()
+                    for (child in files) {
+                        val name = child.name
+                        if (child.isFile && !name.startsWith(".")) {
+                            val ext = name.substringAfterLast('.', "").lowercase()
+                            if (ext in MEDIA_EXTENSIONS) hasDirectMedia = true
+                        } else if (child.isDirectory && !name.startsWith(".")) {
+                            val subRel = child.absolutePath.removePrefix(rootPath).trimStart('/')
+                            if (subRel !in SKIP_RELATIVE_PATHS) subdirs.add(child)
+                        }
+                    }
+
+                    var hasSubMedia = false
+                    if (dir != startDir) {
+                        val nomediaFile = File(dir, ".nomedia")
+                        if (!nomediaFile.isFile) {
+                            if (hasDirectMedia) {
+                                check(nomediaFile.createNewFile()) { "创建失败: ${dir.name}" }
+                                createdCount++
+                                touchedDirs.add(dir)
+                                hasSubMedia = true
+                            } else {
+                                for (sub in subdirs) {
+                                    if (hideWalk(sub, depth + 1)) hasSubMedia = true
+                                }
+                                if (hasSubMedia && !nomediaFile.isFile) {
+                                    check(nomediaFile.createNewFile()) { "创建失败: ${dir.name}" }
+                                    createdCount++
+                                    touchedDirs.add(dir)
+                                }
+                            }
+                        } else {
+                            hasSubMedia = true
+                        }
+                        return hasDirectMedia || hasSubMedia
+                    } else {
+                        for (sub in subdirs) {
+                            if (hideWalk(sub, depth + 1)) hasSubMedia = true
+                        }
+                        return hasSubMedia
+                    }
+                }
+
+                hideWalk(startDir, depth = 0)
+                if (touchedDirs.isNotEmpty()) {
+                    triggerMediaScan(context, touchedDirs)
+                }
+                createdCount
+            }
+        }
+
+    suspend fun clearNomediaRecursive(context: Context, folderPath: String): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val root = storageRoot()
+                val rootPath = root.absolutePath
+                val startDir = File(folderPath)
+                require(startDir.exists() && startDir.isDirectory) { "目录不存在" }
+
+                val touchedDirs = ArrayList<File>()
+                var removedCount = 0
+
+                fun clearWalk(dir: File, depth: Int) {
+                    if (depth > 8) return
+                    val rel = dir.absolutePath.removePrefix(rootPath).trimStart('/')
+                    if (rel in SKIP_RELATIVE_PATHS) return
+                    val files = dir.listFiles() ?: return
+                    val directNomedia = File(dir, ".nomedia")
+                    if (directNomedia.isFile) {
+                        java.nio.file.Files.delete(directNomedia.toPath())
+                        removedCount++
+                        touchedDirs.add(dir)
+                    }
+                    for (child in files) {
+                        val name = child.name
+                        if (child.isDirectory && !name.startsWith(".")) {
+                            val subRel = child.absolutePath.removePrefix(rootPath).trimStart('/')
+                            if (subRel !in SKIP_RELATIVE_PATHS) {
+                                clearWalk(child, depth + 1)
+                            }
+                        }
+                    }
+                }
+
+                clearWalk(startDir, depth = 0)
+                if (touchedDirs.isNotEmpty()) {
+                    triggerMediaScan(context, touchedDirs)
+                }
+                removedCount
+            }
+        }
+
     private fun triggerMediaScan(context: Context, dir: File) {
+        triggerMediaScan(context, listOf(dir))
+    }
+
+    private fun triggerMediaScan(context: Context, dirs: List<File>) {
         val paths = ArrayList<String>()
-        paths.add(dir.absolutePath)
-        dir.listFiles()?.forEach { child ->
-            if (child.isFile) {
-                val ext = child.name.substringAfterLast('.', "").lowercase()
-                if (child.name == ".nomedia" || ext in MEDIA_EXTENSIONS) {
-                    paths.add(child.absolutePath)
+        for (dir in dirs) {
+            paths.add(dir.absolutePath)
+            val nomediaPath = File(dir, ".nomedia")
+            if (nomediaPath.isFile) {
+                paths.add(nomediaPath.absolutePath)
+            }
+            dir.listFiles()?.forEach { child ->
+                if (child.isFile && child.name != ".nomedia") {
+                    val ext = child.name.substringAfterLast('.', "").lowercase()
+                    if (ext in MEDIA_EXTENSIONS) {
+                        paths.add(child.absolutePath)
+                    }
                 }
             }
         }

@@ -89,7 +89,7 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
     fun refreshAll() {
         if (!_uiState.value.hasPermission) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, statusMessage = null) }
+            _uiState.update { it.copy(isScanning = true) }
             val snapshot = NomediaScanner.scanMediaTree()
             val validExpanded = _uiState.value.expandedPaths.filter { it in snapshot.treeChildren }.toSet()
             _uiState.update {
@@ -118,6 +118,38 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleNomedia(entry: FolderEntry, enable: Boolean) {
         viewModelScope.launch {
+            val isProtectedRoot = NomediaScanner.isProtectedRootDir(entry.relativePath)
+            if (isProtectedRoot && entry.hasSubdirs) {
+                val result = if (enable) {
+                    NomediaScanner.setNomediaOnSubdirs(getApplication(), entry.path)
+                } else {
+                    NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+                }
+                result.fold(
+                    onSuccess = {
+                        val msg = if (enable) "已隐藏 ${entry.name} 子目录" else "已显示 ${entry.name} 子目录"
+                        _uiState.update { it.copy(statusMessage = msg) }
+                        refreshAll()
+                    },
+                    onFailure = { err ->
+                        _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
+                    },
+                )
+                return@launch
+            }
+            if (!enable && !entry.hasNomedia && entry.allChildrenHidden) {
+                val result = NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+                result.fold(
+                    onSuccess = {
+                        _uiState.update { it.copy(statusMessage = "已显示 ${entry.name}") }
+                        refreshAll()
+                    },
+                    onFailure = { err ->
+                        _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
+                    },
+                )
+                return@launch
+            }
             val result = NomediaScanner.setNomedia(getApplication(), entry.path, enable)
             result.fold(
                 onSuccess = {

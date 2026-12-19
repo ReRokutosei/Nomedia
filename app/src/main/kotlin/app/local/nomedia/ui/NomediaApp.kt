@@ -313,6 +313,7 @@ private fun TreeFolderCard(
 
     val subtitle = buildList {
         if (entry.totalMediaCount > 0) add("${entry.totalMediaCount} 媒体")
+        if (entry.allChildrenHidden) add("子目录已隐藏")
         if (entry.inheritedHidden) add("上级已隐藏")
     }.joinToString("  ")
 
@@ -346,10 +347,10 @@ private fun TreeFolderCard(
 
             Icon(
                 painter = rememberSymbolPainter(
-                    if (entry.hasNomedia) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
+                    if (entry.isEffectivelyHidden) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
                 ),
                 contentDescription = null,
-                tint = if (entry.hasNomedia) {
+                tint = if (entry.isEffectivelyHidden) {
                     MiuixTheme.colorScheme.primary
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -381,7 +382,7 @@ private fun TreeFolderCard(
             Spacer(modifier = Modifier.width(8.dp))
 
             Switch(
-                checked = entry.hasNomedia,
+                checked = entry.isEffectivelyHidden,
                 onCheckedChange = onToggleNomedia,
             )
         }
@@ -396,22 +397,23 @@ private fun FlatFolderCard(
     val summaryParts = buildList {
         add(entry.relativePath)
         if (entry.directMediaCount > 0) add("${entry.directMediaCount} 媒体")
+        if (entry.allChildrenHidden) add("子目录已隐藏")
         if (entry.inheritedHidden) add("上级已隐藏")
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         SwitchPreference(
-            checked = entry.hasNomedia,
+            checked = entry.isEffectivelyHidden,
             onCheckedChange = onToggle,
             title = entry.name,
             summary = summaryParts.joinToString("  "),
             startAction = {
                 Icon(
                     painter = rememberSymbolPainter(
-                        if (entry.hasNomedia) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
+                        if (entry.isEffectivelyHidden) MiuixIcons.Symbol.FolderFill else MiuixIcons.Symbol.Folder,
                     ),
                     contentDescription = null,
-                    tint = if (entry.hasNomedia) {
+                    tint = if (entry.isEffectivelyHidden) {
                         MiuixTheme.colorScheme.primary
                     } else {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
