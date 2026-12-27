@@ -1,7 +1,7 @@
 # Nomedia (`app.local.nomedia`) — AI Agent Guide
 
 ## Overview
-Offline-only Android `.nomedia` folder manager built with Kotlin + Jetpack Compose + local Miuix (`../miuix`).
+Offline-only Android `.nomedia` folder manager built with Kotlin + Jetpack Compose + Maven Central Miuix (`top.yukonga.miuix.kmp:*`, `0.9.5-rc06`).
 
 - **Package / Application ID**: `app.local.nomedia`
 - `minSdk = 34`, `targetSdk = 37`, `compileSdk = 37.2`
