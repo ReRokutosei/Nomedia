@@ -6,6 +6,7 @@ import android.os.Environment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 
 data class FolderEntry(
     val path: String,
@@ -34,6 +35,8 @@ data class ScanSnapshot(
 )
 
 object NomediaScanner {
+
+    private const val MEDIA_SCAN_BATCH_SIZE = 250
 
     private val MEDIA_EXTENSIONS = setOf(
         "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif", "dng",
@@ -89,6 +92,7 @@ object NomediaScanner {
             val subdirs = ArrayList<File>()
 
             for (child in files) {
+                if (Files.isSymbolicLink(child.toPath())) continue
                 val name = child.name
                 if (child.isFile) {
                     if (name == ".nomedia") {
@@ -169,9 +173,7 @@ object NomediaScanner {
                         check(nomediaFile.createNewFile()) { "创建失败" }
                     }
                 } else {
-                    if (nomediaFile.exists()) {
-                        java.nio.file.Files.delete(nomediaFile.toPath())
-                    }
+                    Files.deleteIfExists(nomediaFile.toPath())
                 }
                 triggerMediaScan(context, dir)
             }
@@ -193,8 +195,10 @@ object NomediaScanner {
 
                 val staleRootNomedia = File(startDir, ".nomedia")
                 if (staleRootNomedia.isFile) {
-                    runCatching { java.nio.file.Files.delete(staleRootNomedia.toPath()) }
-                    touchedDirs.add(startDir)
+                    val deleted = runCatching { Files.deleteIfExists(staleRootNomedia.toPath()) }.getOrDefault(false)
+                    if (deleted) {
+                        touchedDirs.add(startDir)
+                    }
                 }
 
                 fun hideWalk(dir: File, depth: Int): Boolean {
@@ -206,6 +210,7 @@ object NomediaScanner {
                     var hasDirectMedia = false
                     val subdirs = ArrayList<File>()
                     for (child in files) {
+                        if (Files.isSymbolicLink(child.toPath())) continue
                         val name = child.name
                         if (child.isFile && !name.startsWith(".")) {
                             val ext = name.substringAfterLast('.', "").lowercase()
@@ -272,12 +277,12 @@ object NomediaScanner {
                     if (rel in SKIP_RELATIVE_PATHS) return
                     val files = dir.listFiles() ?: return
                     val directNomedia = File(dir, ".nomedia")
-                    if (directNomedia.isFile) {
-                        java.nio.file.Files.delete(directNomedia.toPath())
+                    if (directNomedia.isFile && Files.deleteIfExists(directNomedia.toPath())) {
                         removedCount++
                         touchedDirs.add(dir)
                     }
                     for (child in files) {
+                        if (Files.isSymbolicLink(child.toPath())) continue
                         val name = child.name
                         if (child.isDirectory && !name.startsWith(".")) {
                             val subRel = child.absolutePath.removePrefix(rootPath).trimStart('/')
@@ -318,12 +323,15 @@ object NomediaScanner {
             }
         }
         if (paths.isNotEmpty()) {
-            MediaScannerConnection.scanFile(
-                context.applicationContext,
-                paths.toTypedArray(),
-                null,
-                null,
-            )
+            val appContext = context.applicationContext
+            for (batch in paths.chunked(MEDIA_SCAN_BATCH_SIZE)) {
+                MediaScannerConnection.scanFile(
+                    appContext,
+                    batch.toTypedArray(),
+                    null,
+                    null,
+                )
+            }
         }
     }
 }

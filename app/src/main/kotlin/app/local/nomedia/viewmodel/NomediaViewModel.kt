@@ -7,11 +7,16 @@ import androidx.lifecycle.viewModelScope
 import app.local.nomedia.data.FolderEntry
 import app.local.nomedia.data.NomediaScanner
 import app.local.nomedia.data.TreeRow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class NomediaTab(val label: String) {
     TREE("目录树"),
@@ -59,6 +64,9 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
     private val _uiState = MutableStateFlow(NomediaUiState())
     val uiState: StateFlow<NomediaUiState> = _uiState.asStateFlow()
 
+    private var scanJob: Job? = null
+    private val toggleMutex = Mutex()
+
     init {
         if (_uiState.value.hasPermission) {
             refreshAll()
@@ -88,19 +96,32 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshAll() {
         if (!_uiState.value.hasPermission) return
-        viewModelScope.launch {
+        scanJob?.cancel()
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _uiState.update { it.copy(isScanning = true) }
-            val snapshot = NomediaScanner.scanMediaTree()
-            val validExpanded = _uiState.value.expandedPaths.filter { it in snapshot.treeChildren }.toSet()
-            _uiState.update {
-                it.copy(
-                    isScanning = false,
-                    scannedFolders = snapshot.flatFolders,
-                    childrenMap = snapshot.treeChildren,
-                    expandedPaths = validExpanded,
-                )
+            try {
+                val snapshot = NomediaScanner.scanMediaTree()
+                val validExpanded = _uiState.value.expandedPaths.filter { it in snapshot.treeChildren }.toSet()
+                _uiState.update {
+                    it.copy(
+                        isScanning = false,
+                        scannedFolders = snapshot.flatFolders,
+                        childrenMap = snapshot.treeChildren,
+                        expandedPaths = validExpanded,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                val self = coroutineContext[Job]
+                if (scanJob === self) {
+                    scanJob = null
+                    _uiState.update { it.copy(isScanning = false) }
+                }
             }
         }
+        scanJob = job
+        job.start()
     }
 
     fun toggleExpand(entry: FolderEntry) {
@@ -118,49 +139,54 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleNomedia(entry: FolderEntry, enable: Boolean) {
         viewModelScope.launch {
-            val isProtectedRoot = NomediaScanner.isProtectedRootDir(entry.relativePath)
-            if (isProtectedRoot && entry.hasSubdirs) {
-                val result = if (enable) {
-                    NomediaScanner.setNomediaOnSubdirs(getApplication(), entry.path)
-                } else {
-                    NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+            toggleMutex.withLock {
+                val isProtectedRoot = NomediaScanner.isProtectedRootDir(entry.relativePath)
+                if (isProtectedRoot && entry.hasSubdirs) {
+                    val result = if (enable) {
+                        NomediaScanner.setNomediaOnSubdirs(getApplication(), entry.path)
+                    } else {
+                        NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+                    }
+                    result.fold(
+                        onSuccess = {
+                            val msg = if (enable) "已隐藏 ${entry.name} 子目录" else "已显示 ${entry.name} 子目录"
+                            _uiState.update { it.copy(statusMessage = msg) }
+                            refreshAll()
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
+                        },
+                    )
+                    return@withLock
                 }
+                if (!enable && !entry.hasNomedia && entry.allChildrenHidden) {
+                    val result = NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+                    result.fold(
+                        onSuccess = {
+                            _uiState.update { it.copy(statusMessage = "已显示 ${entry.name}") }
+                            refreshAll()
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
+                        },
+                    )
+                    return@withLock
+                }
+                val result = NomediaScanner.setNomedia(getApplication(), entry.path, enable)
                 result.fold(
                     onSuccess = {
-                        val msg = if (enable) "已隐藏 ${entry.name} 子目录" else "已显示 ${entry.name} 子目录"
+                        val msg = if (enable) "已隐藏 ${entry.name}" else "已显示 ${entry.name}"
                         _uiState.update { it.copy(statusMessage = msg) }
                         refreshAll()
                     },
                     onFailure = { err ->
+                        if (err is CancellationException) throw err
                         _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
                     },
                 )
-                return@launch
             }
-            if (!enable && !entry.hasNomedia && entry.allChildrenHidden) {
-                val result = NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
-                result.fold(
-                    onSuccess = {
-                        _uiState.update { it.copy(statusMessage = "已显示 ${entry.name}") }
-                        refreshAll()
-                    },
-                    onFailure = { err ->
-                        _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
-                    },
-                )
-                return@launch
-            }
-            val result = NomediaScanner.setNomedia(getApplication(), entry.path, enable)
-            result.fold(
-                onSuccess = {
-                    val msg = if (enable) "已隐藏 ${entry.name}" else "已显示 ${entry.name}"
-                    _uiState.update { it.copy(statusMessage = msg) }
-                    refreshAll()
-                },
-                onFailure = { err ->
-                    _uiState.update { it.copy(statusMessage = err.message ?: "操作失败") }
-                },
-            )
         }
     }
 

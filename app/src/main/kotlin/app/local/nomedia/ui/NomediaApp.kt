@@ -1,5 +1,6 @@
 package app.local.nomedia.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -31,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.local.nomedia.BuildConfig
 import app.local.nomedia.data.FolderEntry
+import app.local.nomedia.data.NomediaScanner
 import app.local.nomedia.data.TreeRow
 import app.local.nomedia.viewmodel.NomediaTab
 import app.local.nomedia.viewmodel.NomediaViewModel
@@ -48,14 +49,13 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
@@ -95,15 +95,13 @@ fun NomediaApp(viewModel: NomediaViewModel) {
         else -> "$hiddenCount 隐藏  $mediaCount 媒体"
     }
 
-    val scrollBehavior = MiuixScrollBehavior()
     var showInfoDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            SmallTopAppBar(
                 title = "Nomedia",
                 subtitle = subtitle,
-                scrollBehavior = scrollBehavior,
                 actions = {
                     if (state.hasPermission) {
                         IconButton(
@@ -139,20 +137,50 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:${context.packageName}"),
                     )
-                    context.startActivity(intent)
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }.onFailure {
+                            Toast.makeText(context, "无法打开权限设置页", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
             )
         } else {
             val query = state.searchQuery.trim()
             val treeRows = remember(state.childrenMap, state.expandedPaths, query) {
-                val all = state.buildVisibleTreeRows()
                 if (query.isEmpty()) {
-                    all
+                    state.buildVisibleTreeRows()
                 } else {
-                    all.filter {
-                        it.entry.name.contains(query, ignoreCase = true) ||
-                            it.entry.relativePath.contains(query, ignoreCase = true)
+                    val rootPath = NomediaScanner.storageRoot().absolutePath
+                    val matches = ArrayList<TreeRow>()
+                    fun collectMatches(parentPath: String, depth: Int, ancestorHidden: Boolean) {
+                        val kids = state.childrenMap[parentPath] ?: return
+                        for (child in kids) {
+                            val effectiveEntry = child.copy(inheritedHidden = ancestorHidden && !child.hasNomedia)
+                            if (
+                                effectiveEntry.name.contains(query, ignoreCase = true) ||
+                                effectiveEntry.relativePath.contains(query, ignoreCase = true)
+                            ) {
+                                matches.add(
+                                    TreeRow(
+                                        entry = effectiveEntry,
+                                        depth = depth,
+                                        isExpanded = effectiveEntry.path in state.expandedPaths,
+                                    ),
+                                )
+                            }
+                            collectMatches(
+                                parentPath = child.path,
+                                depth = depth + 1,
+                                ancestorHidden = ancestorHidden || child.hasNomedia,
+                            )
+                        }
                     }
+                    collectMatches(rootPath, depth = 0, ancestorHidden = false)
+                    matches
                 }
             }
             val flatEntries = remember(state.selectedTab, state.scannedFolders, query) {
@@ -172,9 +200,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
             }
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = innerPadding.calculateBottomPadding() + 24.dp,
