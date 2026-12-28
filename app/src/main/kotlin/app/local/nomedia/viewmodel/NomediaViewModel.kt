@@ -56,7 +56,9 @@ data class NomediaUiState(
     val expandedPaths: Set<String> = emptySet(),
     val statusMessage: UiText? = null,
 ) {
-    fun buildVisibleTreeRows(): List<TreeRow> {
+    fun buildVisibleTreeRows(query: String = ""): List<TreeRow> {
+        val normalizedQuery = query.trim()
+        val isSearching = normalizedQuery.isNotEmpty()
         val rootPath = NomediaScanner.storageRoot().absolutePath
         val out = ArrayList<TreeRow>()
 
@@ -65,8 +67,14 @@ data class NomediaUiState(
             for (child in kids) {
                 val effectiveEntry = child.copy(inheritedHidden = ancestorHidden && !child.hasNomedia)
                 val expanded = child.path in expandedPaths
-                out.add(TreeRow(entry = effectiveEntry, depth = depth, isExpanded = expanded))
-                if (expanded) {
+                if (
+                    !isSearching ||
+                    effectiveEntry.name.contains(normalizedQuery, ignoreCase = true) ||
+                    effectiveEntry.relativePath.contains(normalizedQuery, ignoreCase = true)
+                ) {
+                    out.add(TreeRow(entry = effectiveEntry, depth = depth, isExpanded = expanded))
+                }
+                if (isSearching || expanded) {
                     appendChildren(
                         parentPath = child.path,
                         depth = depth + 1,
@@ -163,32 +171,6 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             toggleMutex.withLock {
                 val isProtectedRoot = NomediaScanner.isProtectedRootDir(entry.relativePath)
-                if (isProtectedRoot && entry.hasSubdirs) {
-                    val result = if (enable) {
-                        NomediaScanner.setNomediaOnSubdirs(getApplication(), entry.path)
-                    } else {
-                        NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
-                    }
-                    result.fold(
-                        onSuccess = {
-                            val msg = UiText.StringResource(
-                                resId = if (enable) {
-                                    R.string.status_subdirs_hidden
-                                } else {
-                                    R.string.status_subdirs_shown
-                                },
-                                args = listOf(entry.name),
-                            )
-                            _uiState.update { it.copy(statusMessage = msg) }
-                            refreshAll()
-                        },
-                        onFailure = { err ->
-                            if (err is CancellationException) throw err
-                            _uiState.update { it.copy(statusMessage = err.toStatusMessage()) }
-                        },
-                    )
-                    return@withLock
-                }
                 if (isProtectedRoot && !entry.hasSubdirs && enable) {
                     _uiState.update {
                         it.copy(
@@ -199,39 +181,40 @@ class NomediaViewModel(application: Application) : AndroidViewModel(application)
                     }
                     return@withLock
                 }
-                if (!enable && !entry.hasNomedia && entry.allChildrenHidden) {
-                    val result = NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
-                    result.fold(
-                        onSuccess = {
-                            _uiState.update {
-                                it.copy(
-                                    statusMessage = UiText.StringResource(
-                                        resId = R.string.status_folder_shown,
-                                        args = listOf(entry.name),
-                                    ),
-                                )
-                            }
-                            refreshAll()
-                        },
-                        onFailure = { err ->
-                            if (err is CancellationException) throw err
-                            _uiState.update { it.copy(statusMessage = err.toStatusMessage()) }
-                        },
-                    )
-                    return@withLock
+
+                val (result, successResId) = when {
+                    isProtectedRoot && entry.hasSubdirs -> {
+                        val res = if (enable) {
+                            NomediaScanner.setNomediaOnSubdirs(getApplication(), entry.path)
+                        } else {
+                            NomediaScanner.clearNomediaRecursive(getApplication(), entry.path)
+                        }
+                        res to if (enable) {
+                            R.string.status_subdirs_hidden
+                        } else {
+                            R.string.status_subdirs_shown
+                        }
+                    }
+                    !enable && !entry.hasNomedia && entry.allChildrenHidden -> {
+                        NomediaScanner.clearNomediaRecursive(getApplication(), entry.path) to
+                            R.string.status_folder_shown
+                    }
+                    else -> {
+                        NomediaScanner.setNomedia(getApplication(), entry.path, enable) to
+                            if (enable) R.string.status_folder_hidden else R.string.status_folder_shown
+                    }
                 }
-                val result = NomediaScanner.setNomedia(getApplication(), entry.path, enable)
+
                 result.fold(
                     onSuccess = {
-                        val msg = UiText.StringResource(
-                            resId = if (enable) {
-                                R.string.status_folder_hidden
-                            } else {
-                                R.string.status_folder_shown
-                            },
-                            args = listOf(entry.name),
-                        )
-                        _uiState.update { it.copy(statusMessage = msg) }
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = UiText.StringResource(
+                                    resId = successResId,
+                                    args = listOf(entry.name),
+                                ),
+                            )
+                        }
                         refreshAll()
                     },
                     onFailure = { err ->

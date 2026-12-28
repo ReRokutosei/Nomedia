@@ -42,7 +42,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.local.nomedia.BuildConfig
 import app.local.nomedia.R
 import app.local.nomedia.data.FolderEntry
-import app.local.nomedia.data.NomediaScanner
 import app.local.nomedia.data.TreeRow
 import app.local.nomedia.viewmodel.NomediaTab
 import app.local.nomedia.viewmodel.NomediaViewModel
@@ -157,37 +156,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
         } else {
             val query = state.searchQuery.trim()
             val treeRows = remember(state.childrenMap, state.expandedPaths, query) {
-                if (query.isEmpty()) {
-                    state.buildVisibleTreeRows()
-                } else {
-                    val rootPath = NomediaScanner.storageRoot().absolutePath
-                    val matches = ArrayList<TreeRow>()
-                    fun collectMatches(parentPath: String, depth: Int, ancestorHidden: Boolean) {
-                        val kids = state.childrenMap[parentPath] ?: return
-                        for (child in kids) {
-                            val effectiveEntry = child.copy(inheritedHidden = ancestorHidden && !child.hasNomedia)
-                            if (
-                                effectiveEntry.name.contains(query, ignoreCase = true) ||
-                                effectiveEntry.relativePath.contains(query, ignoreCase = true)
-                            ) {
-                                matches.add(
-                                    TreeRow(
-                                        entry = effectiveEntry,
-                                        depth = depth,
-                                        isExpanded = effectiveEntry.path in state.expandedPaths,
-                                    ),
-                                )
-                            }
-                            collectMatches(
-                                parentPath = child.path,
-                                depth = depth + 1,
-                                ancestorHidden = ancestorHidden || child.hasNomedia,
-                            )
-                        }
-                    }
-                    collectMatches(rootPath, depth = 0, ancestorHidden = false)
-                    matches
-                }
+                state.buildVisibleTreeRows(query)
             }
             val flatEntries = remember(state.selectedTab, state.scannedFolders, query) {
                 val base = when (state.selectedTab) {
