@@ -2,7 +2,7 @@
 
 # Nomedia
 
-Offline-only Android `.nomedia` folder manager built with Kotlin, Jetpack Compose, and [Miuix](https://github.com/compose-miuix-ui/miuix).
+Offline Android `.nomedia` folder manager built with Kotlin, Jetpack Compose, and [Miuix](https://github.com/compose-miuix-ui/miuix).
 
 <p>
   <img alt="Release" src="https://img.shields.io/github/v/release/ReRokutosei/Nomedia?style=for-the-badge" />
@@ -17,15 +17,13 @@ Offline-only Android `.nomedia` folder manager built with Kotlin, Jetpack Compos
 
 ## Features
 
-- Strictly offline: zero `INTERNET` permission, zero ads, zero analytics
-- Collapsible directory tree showing media folders and `.nomedia` status
-- Flat tabs for quickly filtering media folders and hidden folders
-- Search by folder name
-- Automatically triggers `MediaScannerConnection.scanFile` when toggling `.nomedia`
-- Skips `Android/data` and `Android/obb` during recursive storage scans
-- Dynamic system color (`ColorSchemeMode.MonetSystem`) with Edge-to-Edge layout
+- Runs completely offline.
+- Collapsible directory tree showing `.nomedia` state at a glance.
+- Search by folder name.
+- Automatically triggers a media store rescan after toggling `.nomedia`.
+- Skips `Android/data` and `Android/obb` during recursive scans.
 
-## Screenshots
+## UI Preview
 
 <div align="center">
   <img src="images/preview_en.webp" alt="Nomedia UI" width="32%">
@@ -33,21 +31,21 @@ Offline-only Android `.nomedia` folder manager built with Kotlin, Jetpack Compos
 
 ## Requirements
 
-- Android 14+ (`minSdk = 34`, `targetSdk = 37`)
-- **All files access** (`MANAGE_EXTERNAL_STORAGE`)
+- Android 14+
+- All files access permission.
 
-## Build
+## Building from Source
 
-Requires Android SDK 37.2 and JDK 25. Dependencies resolve from Maven Central (`top.yukonga.miuix.kmp:*:0.9.5-rc06`).
+Building requires JDK 25, Android SDK 37.2, and Gradle Wrapper. Miuix dependencies resolve from Maven Central.
 
 ```bash
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
 ```
 
-Release builds enable R8 code and resource shrinking with `-dontobfuscate`. Signing reads optional credentials from a gitignored `store.properties` file (or via GitHub Actions Secrets on tag pushes).
+Release builds enable R8 code and resource shrinking with `-dontobfuscate`, reading optional signing credentials from a gitignored `store.properties`.
 
-## License
+## License and Attributions
 
-- Source code: [MIT License](../LICENSE)
-- App icon (`squirrel_8311343`, Designed by Magnific): **excluded** from the MIT License; see [ASSETS_LICENSE.md](../ASSETS_LICENSE.md) for attribution and restrictions.
+- **Source Code**: Licensed under the [MIT License](../LICENSE).
+- **Application Icon**: `squirrel_8311343`, designed by Magnific, excluded from the MIT License. See [ASSETS_LICENSE.md](../ASSETS_LICENSE.md) for details.
