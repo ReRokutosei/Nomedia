@@ -33,12 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.local.nomedia.BuildConfig
+import app.local.nomedia.R
 import app.local.nomedia.data.FolderEntry
 import app.local.nomedia.data.NomediaScanner
 import app.local.nomedia.data.TreeRow
@@ -79,7 +81,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, msg.asString(context), Toast.LENGTH_SHORT).show()
         viewModel.clearStatusMessage()
     }
 
@@ -90,9 +92,9 @@ fun NomediaApp(viewModel: NomediaViewModel) {
         state.scannedFolders.count { it.directMediaCount > 0 }
     }
     val subtitle = when {
-        !state.hasPermission -> "未授权"
-        state.isScanning -> "扫描中"
-        else -> "$hiddenCount 隐藏  $mediaCount 媒体"
+        !state.hasPermission -> stringResource(R.string.subtitle_no_permission)
+        state.isScanning -> stringResource(R.string.subtitle_scanning)
+        else -> stringResource(R.string.subtitle_stats, hiddenCount, mediaCount)
     }
 
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -100,7 +102,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
     Scaffold(
         topBar = {
             SmallTopAppBar(
-                title = "Nomedia",
+                title = stringResource(R.string.app_name),
                 subtitle = subtitle,
                 actions = {
                     if (state.hasPermission) {
@@ -110,7 +112,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                         ) {
                             Icon(
                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                                contentDescription = "刷新",
+                                contentDescription = stringResource(R.string.action_refresh),
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
                         }
@@ -118,7 +120,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     IconButton(onClick = { showInfoDialog = true }) {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
-                            contentDescription = "关于",
+                            contentDescription = stringResource(R.string.action_about),
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
                     }
@@ -143,7 +145,11 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                         runCatching {
                             context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                         }.onFailure {
-                            Toast.makeText(context, "无法打开权限设置页", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.error_open_permission_settings),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
                     }
                 },
@@ -211,7 +217,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
             ) {
                 item(key = "tabs") {
                     TabRow(
-                        tabs = NomediaTab.entries.map { it.label },
+                        tabs = NomediaTab.entries.map { stringResource(it.labelRes) },
                         selectedTabIndex = state.selectedTab.ordinal,
                         onTabSelected = { idx -> viewModel.selectTab(NomediaTab.entries[idx]) },
                         modifier = Modifier.fillMaxWidth(),
@@ -222,7 +228,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     TextField(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearch(it) },
-                        label = "搜索目录",
+                        label = stringResource(R.string.search_folders_hint),
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -231,7 +237,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                                 IconButton(onClick = { viewModel.updateSearch("") }) {
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                                        contentDescription = "清除",
+                                        contentDescription = stringResource(R.string.action_clear),
                                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                                     )
                                 }
@@ -250,7 +256,7 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                                 horizontalArrangement = Arrangement.End,
                             ) {
                                 TextButton(
-                                    text = "全部折叠",
+                                    text = stringResource(R.string.action_collapse_all),
                                     onClick = { viewModel.collapseAll() },
                                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 )
@@ -296,8 +302,8 @@ fun NomediaApp(viewModel: NomediaViewModel) {
 
         OverlayDialog(
             show = showInfoDialog,
-            title = "Nomedia",
-            summary = "v${BuildConfig.VERSION_NAME}",
+            title = stringResource(R.string.app_name),
+            summary = stringResource(R.string.info_version, BuildConfig.VERSION_NAME),
             onDismissRequest = { showInfoDialog = false },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,19 +326,19 @@ fun NomediaApp(viewModel: NomediaViewModel) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = "App icon",
+                        text = stringResource(R.string.info_app_icon),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Text(
-                        text = "Designed by Magnific",
+                        text = stringResource(R.string.info_icon_credit_author),
                         style = MiuixTheme.textStyles.body1,
                         color = MiuixTheme.colorScheme.onSurface,
                     )
                 }
 
                 TextButton(
-                    text = "OK",
+                    text = stringResource(R.string.action_ok),
                     onClick = { showInfoDialog = false },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),
@@ -355,11 +361,15 @@ private fun TreeFolderCard(
         label = "expand_arrow",
     )
 
-    val subtitle = buildList {
-        if (entry.totalMediaCount > 0) add("${entry.totalMediaCount} 媒体")
-        if (entry.allChildrenHidden) add("子目录已隐藏")
-        if (entry.inheritedHidden) add("上级已隐藏")
-    }.joinToString("  ")
+    val subtitle = listOfNotNull(
+        if (entry.totalMediaCount > 0) {
+            stringResource(R.string.folder_media_count, entry.totalMediaCount)
+        } else {
+            null
+        },
+        if (entry.allChildrenHidden) stringResource(R.string.folder_subfolders_hidden) else null,
+        if (entry.inheritedHidden) stringResource(R.string.folder_parent_hidden) else null,
+    ).joinToString("  ")
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -376,7 +386,9 @@ private fun TreeFolderCard(
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
-                        contentDescription = if (row.isExpanded) "折叠" else "展开",
+                        contentDescription = stringResource(
+                            if (row.isExpanded) R.string.action_collapse else R.string.action_expand,
+                        ),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         modifier = Modifier
                             .size(15.dp)
@@ -438,12 +450,16 @@ private fun FlatFolderCard(
     entry: FolderEntry,
     onToggle: (Boolean) -> Unit,
 ) {
-    val summaryParts = buildList {
-        add(entry.relativePath)
-        if (entry.directMediaCount > 0) add("${entry.directMediaCount} 媒体")
-        if (entry.allChildrenHidden) add("子目录已隐藏")
-        if (entry.inheritedHidden) add("上级已隐藏")
-    }
+    val summaryParts = listOfNotNull(
+        entry.relativePath,
+        if (entry.directMediaCount > 0) {
+            stringResource(R.string.folder_media_count, entry.directMediaCount)
+        } else {
+            null
+        },
+        if (entry.allChildrenHidden) stringResource(R.string.folder_subfolders_hidden) else null,
+        if (entry.inheritedHidden) stringResource(R.string.folder_parent_hidden) else null,
+    )
 
     Card(modifier = Modifier.fillMaxWidth()) {
         SwitchPreference(
@@ -492,7 +508,7 @@ private fun EmptyBox() {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "无匹配目录",
+            text = stringResource(R.string.empty_no_matching_folders),
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -514,18 +530,18 @@ private fun PermissionPrompt(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "文件访问权限",
+                    text = stringResource(R.string.permission_title),
                     style = MiuixTheme.textStyles.title3,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "仅用于管理 .nomedia 文件，无网络权限。",
+                    text = stringResource(R.string.permission_description),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(
-                    text = "授予权限",
+                    text = stringResource(R.string.permission_grant),
                     onClick = onRequestPermission,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),

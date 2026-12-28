@@ -3,10 +3,18 @@ package app.local.nomedia.data
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import androidx.annotation.StringRes
+import app.local.nomedia.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
+
+class NomediaException(
+    @StringRes val messageRes: Int,
+    val formatArgs: List<Any> = emptyList(),
+    fallbackMessage: String,
+) : IllegalStateException(fallbackMessage)
 
 data class FolderEntry(
     val path: String,
@@ -166,11 +174,19 @@ object NomediaScanner {
         withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(folderPath)
-                require(dir.exists() && dir.isDirectory) { "目录不存在" }
+                if (!dir.exists() || !dir.isDirectory) {
+                    throw NomediaException(
+                        messageRes = R.string.error_folder_not_found,
+                        fallbackMessage = "Folder not found",
+                    )
+                }
                 val nomediaFile = File(dir, ".nomedia")
                 if (enable) {
-                    if (!nomediaFile.exists()) {
-                        check(nomediaFile.createNewFile()) { "创建失败" }
+                    if (!nomediaFile.exists() && !nomediaFile.createNewFile()) {
+                        throw NomediaException(
+                            messageRes = R.string.error_create_failed,
+                            fallbackMessage = "Failed to create .nomedia",
+                        )
                     }
                 } else {
                     Files.deleteIfExists(nomediaFile.toPath())
@@ -188,7 +204,12 @@ object NomediaScanner {
             runCatching {
                 val rootPath = storageRoot().absolutePath
                 val startDir = File(folderPath)
-                require(startDir.exists() && startDir.isDirectory) { "目录不存在" }
+                if (!startDir.exists() || !startDir.isDirectory) {
+                    throw NomediaException(
+                        messageRes = R.string.error_folder_not_found,
+                        fallbackMessage = "Folder not found",
+                    )
+                }
 
                 val touchedDirs = ArrayList<File>()
                 var createdCount = 0
@@ -226,7 +247,13 @@ object NomediaScanner {
                         val nomediaFile = File(dir, ".nomedia")
                         if (!nomediaFile.isFile) {
                             if (hasDirectMedia) {
-                                check(nomediaFile.createNewFile()) { "创建失败: ${dir.name}" }
+                                if (!nomediaFile.createNewFile()) {
+                                    throw NomediaException(
+                                        messageRes = R.string.error_create_failed_folder,
+                                        formatArgs = listOf(dir.name),
+                                        fallbackMessage = "Failed to create .nomedia in ${dir.name}",
+                                    )
+                                }
                                 createdCount++
                                 touchedDirs.add(dir)
                                 hasSubMedia = true
@@ -235,7 +262,13 @@ object NomediaScanner {
                                     if (hideWalk(sub, depth + 1)) hasSubMedia = true
                                 }
                                 if (hasSubMedia && !nomediaFile.isFile) {
-                                    check(nomediaFile.createNewFile()) { "创建失败: ${dir.name}" }
+                                    if (!nomediaFile.createNewFile()) {
+                                        throw NomediaException(
+                                            messageRes = R.string.error_create_failed_folder,
+                                            formatArgs = listOf(dir.name),
+                                            fallbackMessage = "Failed to create .nomedia in ${dir.name}",
+                                        )
+                                    }
                                     createdCount++
                                     touchedDirs.add(dir)
                                 }
@@ -266,7 +299,12 @@ object NomediaScanner {
                 val root = storageRoot()
                 val rootPath = root.absolutePath
                 val startDir = File(folderPath)
-                require(startDir.exists() && startDir.isDirectory) { "目录不存在" }
+                if (!startDir.exists() || !startDir.isDirectory) {
+                    throw NomediaException(
+                        messageRes = R.string.error_folder_not_found,
+                        fallbackMessage = "Folder not found",
+                    )
+                }
 
                 val touchedDirs = ArrayList<File>()
                 var removedCount = 0

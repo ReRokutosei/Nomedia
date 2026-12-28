@@ -1,3 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nomedia</string>
+
+    <!-- Top bar & navigation -->
+    <string name="subtitle_no_permission">Permission needed</string>
+    <string name="subtitle_scanning">Scanning…</string>
+    <string name="subtitle_stats">"%1$d hidden  %2$d media"</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_about">About</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_collapse_all">Collapse all</string>
+    <string name="action_expand">Expand</string>
+    <string name="action_collapse">Collapse</string>
+
+    <!-- Tabs -->
+    <string name="tab_tree">Tree</string>
+    <string name="tab_media">Media</string>
+    <string name="tab_hidden">Hidden</string>
+
+    <!-- Search & folder list -->
+    <string name="search_folders_hint">Search folders</string>
+    <string name="folder_media_count">%1$d media</string>
+    <string name="folder_subfolders_hidden">Subfolders hidden</string>
+    <string name="folder_parent_hidden">Hidden by parent</string>
+    <string name="empty_no_matching_folders">No matching folders</string>
+
+    <!-- Permission screen -->
+    <string name="permission_title">File access permission</string>
+    <string name="permission_description">Used only to manage .nomedia files. No network permission.</string>
+    <string name="permission_grant">Grant permission</string>
+    <string name="error_open_permission_settings">Unable to open permission settings</string>
+
+    <!-- About dialog -->
+    <string name="info_version">v%1$s</string>
+    <string name="info_app_icon">App icon</string>
+    <string name="info_icon_credit_author" translatable="false">Designed by Magnific</string>
+    <string name="action_ok">OK</string>
+
+    <!-- Status & error messages -->
+    <string name="status_subdirs_hidden">Subfolders in %1$s hidden</string>
+    <string name="status_subdirs_shown">Subfolders in %1$s visible</string>
+    <string name="status_folder_hidden">%1$s hidden</string>
+    <string name="status_folder_shown">%1$s visible</string>
+    <string name="status_protected_root_no_subdirs">Protected folder has no subfolders; cannot write .nomedia directly</string>
+    <string name="status_operation_failed">Operation failed</string>
+    <string name="error_folder_not_found">Folder not found</string>
+    <string name="error_create_failed">Failed to create .nomedia</string>
+    <string name="error_create_failed_folder">Failed to create .nomedia in %1$s</string>
 </resources>

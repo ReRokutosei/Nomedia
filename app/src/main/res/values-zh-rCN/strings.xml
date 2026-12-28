@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nomedia</string>
+
+    <!-- Top bar & navigation -->
+    <string name="subtitle_no_permission">未授权</string>
+    <string name="subtitle_scanning">扫描中</string>
+    <string name="subtitle_stats">"%1$d 隐藏  %2$d 媒体"</string>
+    <string name="action_refresh">刷新</string>
+    <string name="action_about">关于</string>
+    <string name="action_clear">清除</string>
+    <string name="action_collapse_all">全部折叠</string>
+    <string name="action_expand">展开</string>
+    <string name="action_collapse">折叠</string>
+
+    <!-- Tabs -->
+    <string name="tab_tree">目录树</string>
+    <string name="tab_media">含媒体</string>
+    <string name="tab_hidden">已隐藏</string>
+
+    <!-- Search & folder list -->
+    <string name="search_folders_hint">搜索目录</string>
+    <string name="folder_media_count">%1$d 媒体</string>
+    <string name="folder_subfolders_hidden">子目录已隐藏</string>
+    <string name="folder_parent_hidden">上级已隐藏</string>
+    <string name="empty_no_matching_folders">无匹配目录</string>
+
+    <!-- Permission screen -->
+    <string name="permission_title">文件访问权限</string>
+    <string name="permission_description">仅用于管理 .nomedia 文件，无网络权限。</string>
+    <string name="permission_grant">授予权限</string>
+    <string name="error_open_permission_settings">无法打开权限设置页</string>
+
+    <!-- About dialog -->
+    <string name="info_version">v%1$s</string>
+    <string name="info_app_icon">应用图标</string>
+    <string name="action_ok">确定</string>
+
+    <!-- Status & error messages -->
+    <string name="status_subdirs_hidden">已隐藏 %1$s 子目录</string>
+    <string name="status_subdirs_shown">已显示 %1$s 子目录</string>
+    <string name="status_folder_hidden">已隐藏 %1$s</string>
+    <string name="status_folder_shown">已显示 %1$s</string>
+    <string name="status_protected_root_no_subdirs">受保护目录无子目录，不支持直接写入 .nomedia</string>
+    <string name="status_operation_failed">操作失败</string>
+    <string name="error_folder_not_found">目录不存在</string>
+    <string name="error_create_failed">创建失败</string>
+    <string name="error_create_failed_folder">创建失败：%1$s</string>
+</resources>
