@@ -28,7 +28,7 @@ Offline-only Android `.nomedia` folder manager built with Kotlin, Jetpack Compos
 ## Screenshots
 
 <div align="center">
-  <img src="images/preview.webp" alt="Nomedia UI" width="32%">
+  <img src="images/preview_en.webp" alt="Nomedia UI" width="32%">
 </div>
 
 ## Requirements
