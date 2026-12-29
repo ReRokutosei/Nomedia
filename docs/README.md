@@ -48,4 +48,5 @@ Release builds enable R8 code and resource shrinking with `-dontobfuscate`, read
 ## License and Attributions
 
 - **Source Code**: Licensed under the [MIT License](../LICENSE).
+- **Dependencies**: [Miuix](https://github.com/compose-miuix-ui/miuix), Kotlin, and AndroidX / Jetpack Compose, all under Apache License 2.0.
 - **Application Icon**: `squirrel_8311343`, designed by Magnific, excluded from the MIT License. See [ASSETS_LICENSE.md](../ASSETS_LICENSE.md) for details.

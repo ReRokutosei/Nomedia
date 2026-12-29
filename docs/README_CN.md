@@ -48,4 +48,5 @@ Release 构建启用 R8 代码和资源压缩并保留 `-dontobfuscate`，本地
 ## 许可证和版权声明
 
 - **源代码**：采用 [MIT License](../LICENSE) 开源。
+- **依赖**：[Miuix](https://github.com/compose-miuix-ui/miuix)、Kotlin 和 AndroidX / Jetpack Compose，均采用 Apache License 2.0。
 - **应用图标**：`squirrel_8311343`，由 Magnific 设计，不包含在 MIT 许可范围内，详见 [ASSETS_LICENSE.md](../ASSETS_LICENSE.md)。
